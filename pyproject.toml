@@ -27,6 +27,7 @@ dependencies = [
     "starlink-pyast >=4.0.1",
     "lsst-daf-butler",
     "lsst-images",
+    "tadpl",
     "lsst-utils",
     "lsst-resources[https]",
     "lsst-sphgeom"

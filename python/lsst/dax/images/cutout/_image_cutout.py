@@ -32,6 +32,7 @@ from uuid import UUID, uuid4
 
 import astropy.io.fits
 import astropy.time
+from tadpl.fits._input_archive import _READ_CACHE_TYPE
 
 import lsst.images
 import lsst.images.serialization
@@ -39,7 +40,6 @@ from lsst.daf.butler import Butler, DataId, DatasetRef
 from lsst.images import Box, MaskPlane, MaskSchema
 from lsst.images import Mask as ImagesMask
 from lsst.images.fits import DEFAULT_PAGE_SIZE, READ_CACHE_MAX_BYTES, ExtensionKey, FitsOpaqueMetadata
-from lsst.images.fits._input_archive import _READ_CACHE_TYPE
 from lsst.resources import ResourcePath, ResourcePathExpression
 from lsst.utils.timer import time_this
 

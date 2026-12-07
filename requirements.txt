@@ -1,5 +1,6 @@
 lsst-daf-butler @ git+https://github.com/lsst/daf_butler@main
 lsst-images @ git+https://github.com/lsst/images@main
+tadpl @ git+https://github.com/lsst/tadpl@main
 starlink-pyast >= 4.0.1
 numpy
 astropy

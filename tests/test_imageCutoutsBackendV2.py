@@ -22,6 +22,7 @@
 import os.path
 import tempfile
 import unittest
+import unittest.mock
 
 import astropy.io.fits
 import astropy.units as u
@@ -32,6 +33,7 @@ import lsst.sphgeom
 import lsst.utils.tests
 from lsst.daf.butler import Butler
 from lsst.dax.images.cutout import CutoutMode, ImageCutoutFactory, projection_finders, stencils
+from lsst.resources import ResourcePath
 
 TESTDIR = os.path.abspath(os.path.dirname(__file__))
 
@@ -137,6 +139,26 @@ class TestImageCutoutsBackendV2(lsst.utils.tests.TestCase):
         box = result.cutout.bbox
         self.assertEqual(box.x.size, 29)
         self.assertEqual(box.y.size, 12)
+
+    def test_astropy_cutout_units_of_afw_file(self) -> None:
+        """The Astropy cutouts of a file that afw wrote have the units afw
+        meant: ``adu`` stands for the instrumental unit the primary header
+        records.
+        """
+        with tempfile.TemporaryDirectory() as tempdir:
+            path = os.path.join(tempdir, "afw_units.fits")
+            with self.butler.getURI(self.ref).open("rb") as fh, astropy.io.fits.open(fh) as hdul:
+                hdul[0].header["HIERARCH LSST ISR UNITS"] = "electron"
+                hdul["IMAGE"].header["BUNIT"] = "adu"
+                hdul["VARIANCE"].header["BUNIT"] = "adu**2"
+                hdul.writeto(path)
+
+            cutoutBackend = ImageCutoutFactory(self.butler, self.projectionFinders[0], ".")
+            with unittest.mock.patch.object(self.butler, "getURI", return_value=ResourcePath(path)):
+                for cutout_mode in (CutoutMode.ASTROPY_IMAGE, CutoutMode.ASTROPY_MASKED_IMAGE):
+                    with self.subTest(cutout_mode=str(cutout_mode)):
+                        result = cutoutBackend.extract_ref(self.stencil, self.ref, cutout_mode=cutout_mode)
+                        self.assertEqual(result.cutout.unit, u.electron)
 
     def test_process_ref(self) -> None:
         with tempfile.TemporaryDirectory() as tempdir:

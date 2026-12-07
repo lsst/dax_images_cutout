@@ -28,9 +28,9 @@ from collections.abc import Sequence
 import astropy.io.fits
 import astropy.units as u
 import numpy as np
+from tadpl._transforms import _ast
 
 from lsst.images import Box, GeneralFrame, SkyProjection
-from lsst.images._transforms import _ast
 
 # Identifier AST gives the alternate ("A") FITS WCS that encodes the parent
 # pixel origin (XY0) for LSST image data.
@@ -64,12 +64,11 @@ def projection_and_bbox_from_fits_header(
 
     Notes
     -----
-    All AST handling goes through the wrapper ``lsst.images`` exposes in
-    ``lsst.images._transforms._ast``, which presents the astshim interface
-    regardless of whether astshim or starlink-pyast backs it.  This function is
-    deliberately confined to that wrapper plus the public ``lsst.images`` APIs
-    so it can move into ``lsst.images`` later (e.g. as
-    ``SkyProjection.from_fits_header``).
+    All AST handling goes through the wrapper in ``tadpl._transforms._ast``,
+    which presents the astshim interface regardless of whether astshim or
+    starlink-pyast backs it.  This function is deliberately confined to that
+    wrapper plus the public ``lsst.images`` APIs so it can move into
+    ``tadpl`` later (e.g. as ``SkyProjection.from_fits_header``).
     """
     frame_set = _ast.FitsChan(_ast.StringStream(header.tostring())).read()
     parent_index = _frame_index_by_ident(frame_set, _PARENT_WCS_IDENT)
