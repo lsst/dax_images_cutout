@@ -208,7 +208,8 @@ class _SphgeomPixelRegion(PixelStencil):
         # Docstring inherited.
         grid = self._bbox.meshgrid()
         sky = self._projection.pixel_to_sky(x=grid.x.ravel(), y=grid.y.ravel())
-        return self._region.contains(sky.ra.radian, sky.dec.radian).reshape(self._bbox.shape)
+        inside = np.asarray(self._region.contains(sky.ra.radian, sky.dec.radian))
+        return inside.reshape(self._bbox.shape)
 
 
 class SkyStencil(ABC):
@@ -524,7 +525,7 @@ class SkyPolygon(SkyStencil):
         )
 
     @property
-    def region(self) -> lsst.sphgeom.Region:
+    def region(self) -> lsst.sphgeom.ConvexPolygon:
         # Docstring inherited.
         return lsst.sphgeom.ConvexPolygon([UnitVector3d(v) for v in self._vertices])
 
