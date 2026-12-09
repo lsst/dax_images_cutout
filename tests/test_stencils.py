@@ -53,12 +53,23 @@ def _arcsec(value: float) -> Angle:
 def _make_wcs() -> astropy.wcs.WCS:
     """Build a gnomonic FITS WCS with 0.1 arcsec pixels at (12, 13) deg.
 
-    The reference pixel is placed at pixel (5, 7) so the stencils land at an
-    arbitrary nonzero offset within `TEST_BOX`.
+    The reference pixel is placed at 0-based pixel position (5.2, 7.19) so the
+    stencils land at an arbitrary nonzero offset within `TEST_BOX`.
+
+    The fractional offset keeps every pixel center at least 0.026 pixels away
+    from the boundary of the 1 arcsec (10 pixel) circle centered on the
+    reference position, and from the edges of its default 16-vertex polygon
+    approximation.  With an integer reference pixel, 12 pixel centers would
+    lie exactly on that circle (and 4 of them on polygon vertices), so whether
+    they are covered would be decided by floating-point rounding in the
+    projection code and could change with the WCS library version.  That
+    margin lets the tests below require exact agreement between each mask
+    backend and brute force; `test_pixel_centers_clear_of_circle` checks it.
     """
     wcs = astropy.wcs.WCS(naxis=2)
-    # FITS CRPIX is 1-based, so 0-based pixel (5, 7) is CRPIX (6, 8).
-    wcs.wcs.crpix = [6.0, 8.0]
+    # FITS CRPIX is 1-based, so 0-based pixel (5.2, 7.19) is CRPIX
+    # (6.2, 8.19).
+    wcs.wcs.crpix = [6.2, 8.19]
     wcs.wcs.crval = [12.0, 13.0]
     scale = 0.1 / 3600.0
     wcs.wcs.cd = [[-scale, 0.0], [0.0, scale]]
@@ -109,8 +120,21 @@ class SkyCircleTestCase(unittest.TestCase):
     def test_repr(self) -> None:
         self.assertEqual(eval(repr(self.instance)).region, self.instance.region)
 
+    def test_pixel_centers_clear_of_circle(self) -> None:
+        """No pixel center lies close enough to the circle's boundary for
+        rounding to decide whether it is covered (see `_make_wcs`), which the
+        exact comparisons in the other tests rely on.
+        """
+        wcs = _make_wcs()
+        grid = TEST_BOX.meshgrid()
+        sky = wcs.pixel_to_world(grid.x.ravel(), grid.y.ravel())
+        center = astropy.coordinates.SkyCoord(ra=12.0 * u.deg, dec=13.0 * u.deg, frame="icrs")
+        margin = np.abs(sky.separation(center).to_value(u.arcsec) - 1.0)
+        # 0.002 arcsec is 0.02 pixels.
+        self.assertGreater(float(margin.min()), 0.002)
+
     def test_to_pixel(self) -> None:
-        _check_to_pixel(self, self.instance, _make_wcs(), backend=MaskBackend.AST, max_missing=2, max_extra=2)
+        _check_to_pixel(self, self.instance, _make_wcs(), backend=MaskBackend.AST, max_missing=0, max_extra=0)
 
     def test_to_polygon(self) -> None:
         polygon_stencil = self.instance.to_polygon()
@@ -118,7 +142,7 @@ class SkyCircleTestCase(unittest.TestCase):
             self.instance.region.relate(polygon_stencil.region.getBoundingCircle()), lsst.sphgeom.DISJOINT
         )
         _check_to_pixel(
-            self, polygon_stencil, _make_wcs(), backend=MaskBackend.AST, max_missing=6, max_extra=6
+            self, polygon_stencil, _make_wcs(), backend=MaskBackend.AST, max_missing=0, max_extra=0
         )
 
     def test_ast_sky_region_circle_contains_center(self) -> None:
@@ -177,7 +201,7 @@ class BackendComparisonTestCase(unittest.TestCase):
         ast_mask, ast_box = self._masked_array(polygon, MaskBackend.AST)
         sph_mask, sph_box = self._masked_array(polygon, MaskBackend.SPHGEOM)
         self.assertEqual(ast_box, sph_box)
-        self.assertLessEqual(int(np.sum(ast_mask != sph_mask)), 12)
+        self.assertEqual(int(np.sum(ast_mask != sph_mask)), 0)
 
     def test_set_mask_covered_false_marks_outside(self) -> None:
         """``set_mask(covered=False)`` flags exactly the pixels the stencil
@@ -366,9 +390,6 @@ class StencilContainmentTestCase(unittest.TestCase):
     TOUCHING_BOX = Box.factory[-3:18, 16:30]
     DISJOINT_BOX = Box.factory[100:120, 100:120]
 
-    # Per-backend rasterization tolerance, matching the existing circle tests.
-    BACKEND_TOLERANCE = {MaskBackend.AST: 2, MaskBackend.SPHGEOM: 0}
-
     def setUp(self) -> None:
         self.center = LonLat.fromDegrees(12.0, 13.0)
         self.wcs = _make_wcs()
@@ -405,7 +426,7 @@ class StencilContainmentTestCase(unittest.TestCase):
 
     def test_clip_true_unchanged_when_contained(self) -> None:
         # A fully contained stencil keeps its tight bbox even when clipping.
-        for backend, tolerance in self.BACKEND_TOLERANCE.items():
+        for backend in MaskBackend:
             with self.subTest(backend=str(backend)):
                 _check_to_pixel(
                     self,
@@ -414,12 +435,10 @@ class StencilContainmentTestCase(unittest.TestCase):
                     box=TEST_BOX,
                     expected_bbox=Box.factory[-3:18, -5:16],
                     backend=backend,
-                    max_missing=tolerance,
-                    max_extra=tolerance,
                 )
 
     def test_clip_true_clips_to_intersection_on_partial_overlap(self) -> None:
-        for backend, tolerance in self.BACKEND_TOLERANCE.items():
+        for backend in MaskBackend:
             with self.subTest(backend=str(backend)):
                 _check_to_pixel(
                     self,
@@ -428,12 +447,10 @@ class StencilContainmentTestCase(unittest.TestCase):
                     box=self.PARTIAL_BOX,
                     expected_bbox=self.PARTIAL_CLIPPED,
                     backend=backend,
-                    max_missing=tolerance,
-                    max_extra=tolerance,
                 )
 
     def test_clip_true_clips_to_box_when_box_inside_stencil(self) -> None:
-        for backend, tolerance in self.BACKEND_TOLERANCE.items():
+        for backend in MaskBackend:
             with self.subTest(backend=str(backend)):
                 _check_to_pixel(
                     self,
@@ -442,8 +459,6 @@ class StencilContainmentTestCase(unittest.TestCase):
                     box=self.INSIDE_STENCIL_BOX,
                     expected_bbox=self.INSIDE_STENCIL_BOX,
                     backend=backend,
-                    max_missing=tolerance,
-                    max_extra=tolerance,
                 )
 
 
