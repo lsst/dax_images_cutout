@@ -1,5 +1,7 @@
 # List EUPS dependencies of this package here.
 setupRequired(daf_butler)
+setupRequired(images)
+setupRequired(tadpl)
 setupRequired(sphgeom)
 setupRequired(geom)
 setupRequired(afw)
