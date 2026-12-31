@@ -482,6 +482,27 @@ class StencilContainmentTestCase(unittest.TestCase):
                     backend=backend,
                 )
 
+    def test_boundary_beyond_projection(self) -> None:
+        """A gnomonic projection has no pixel positions for points more than
+        90 degrees away from its reference point.
+        """
+        # The boundary of the second circle passes through the reference pixel
+        # (5.2, 7.19), and the circle covers what is south of it.
+        for center, radius, expected in (
+            (LonLat.fromDegrees(12.0, 13.0), 100.0, TEST_BOX),
+            (LonLat.fromDegrees(12.0, -82.0), 95.0, Box.factory[-13:8, -16:27]),
+            (LonLat.fromDegrees(192.0, -13.0), 60.0, None),
+        ):
+            with self.subTest(center=center, radius=radius):
+                clipped = SkyCircle(center, Angle.fromDegrees(radius), clip=True)
+                if expected is None:
+                    with self.assertRaises(StencilNotContainedError):
+                        clipped.to_pixels(self.projection, TEST_BOX)
+                else:
+                    self.assertEqual(clipped.to_pixels(self.projection, TEST_BOX).bbox, expected)
+                with self.assertRaises(StencilNotContainedError):
+                    SkyCircle(center, Angle.fromDegrees(radius)).to_pixels(self.projection, TEST_BOX)
+
 
 class StencilFitsMetadataTestCase(unittest.TestCase):
     """`SkyStencil.to_fits_metadata` returns an `astropy.io.fits.Header` whose
