@@ -498,14 +498,16 @@ class SkyPolygon(SkyStencil):
         sky_frame = Ast.SkyFrame("System=ICRS")
         ra = [v.getLon().asRadians() for v in self._vertices]
         dec = [v.getLat().asRadians() for v in self._vertices]
-        centroid = lsst.sphgeom.LonLat(self.region.getCentroid())
-        probe = [centroid.getLon().asRadians(), centroid.getLat().asRadians()]
+        # The antipode of the centroid is outside the polygon even if the
+        # polygon is not convex; the centroid itself need not be inside then.
+        outside = lsst.sphgeom.LonLat(-self.region.getCentroid())
+        probe = [outside.getLon().asRadians(), outside.getLat().asRadians()]
         polygon = Ast.Polygon(sky_frame, np.array([ra, dec]))
         # AST's bounded interior depends on vertex winding: with the wrong
         # winding the polygon represents its own complement.  ``negate`` flips
         # ``pointinregion`` but not the ``mask`` polarity, so reverse the
         # vertices instead to obtain a region whose interior is the polygon.
-        if not polygon.pointinregion(probe):
+        if polygon.pointinregion(probe):
             polygon = Ast.Polygon(sky_frame, np.array([ra[::-1], dec[::-1]]))
         # ``Region.mask`` rasterizes by simplifying the region into the pixel
         # frame.  By default AST re-fits the polygon to straight-edged

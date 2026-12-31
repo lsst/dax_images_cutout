@@ -174,6 +174,27 @@ class SkyPolygonTestCase(unittest.TestCase):
         lonlat = lsst.sphgeom.LonLat(self.instance.region.getCentroid())
         self.assertTrue(region.pointinregion([lonlat.getLon().asRadians(), lonlat.getLat().asRadians()]))
 
+    def test_not_convex(self) -> None:
+        """The mask of a polygon that is not convex is right for both vertex
+        orders, also if the centroid of its convex hull is outside of it.
+        """
+        wcs = _make_wcs()
+        projection = SkyProjection.from_fits_wcs(wcs, GeneralFrame(unit=u.pix))
+        # An L shape, with vertices between pixel centers.
+        x = [-10.5, 20.5, 20.5, 17.5, 17.5, -10.5]
+        y = [-8.5, -8.5, 22.5, 22.5, -5.5, -5.5]
+        expected = np.zeros(TEST_BOX.shape, dtype=bool)
+        grid = TEST_BOX.meshgrid()
+        expected[(grid.x > -10.5) & (grid.x < 20.5) & (grid.y > -8.5) & (grid.y < -5.5)] = True
+        expected[(grid.x > 17.5) & (grid.x < 20.5) & (grid.y > -8.5) & (grid.y < 22.5)] = True
+        for step in (1, -1):
+            with self.subTest(step=step):
+                vertices = wcs.pixel_to_world(x[::step], y[::step])
+                pixel_stencil = SkyPolygon.from_astropy(vertices).to_pixels(projection, TEST_BOX)
+                mask = Mask(schema=MaskSchema([MaskPlane("STENCIL", "stencil coverage")]), bbox=TEST_BOX)
+                pixel_stencil.set_mask(mask, "STENCIL")
+                np.testing.assert_array_equal(mask.get("STENCIL"), expected)
+
 
 class BackendComparisonTestCase(unittest.TestCase):
     """Assert the AST and sphgeom backends agree on bbox and masked pixels."""
