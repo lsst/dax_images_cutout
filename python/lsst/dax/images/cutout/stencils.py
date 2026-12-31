@@ -248,7 +248,7 @@ class SkyStencil(ABC):
             Raised when ``clip`` is `False` and the pixel-coordinate stencil
             does not lie within ``bbox``.
         """
-        tight = self._pixel_bbox(projection)
+        tight = self._pixel_bbox(projection, bbox)
         final = self._resolve_box(tight, bbox)
         if backend is MaskBackend.AST:
             return _AstPixelRegion(self._ast_sky_region(), _starlink_sky_to_pixel(projection), final)
@@ -256,18 +256,43 @@ class SkyStencil(ABC):
             return _SphgeomPixelRegion(self.region, projection, final)
         raise ValueError(f"Unknown mask backend: {backend!r}.")
 
-    def _pixel_bbox(self, projection: SkyProjection) -> Box:
+    def _pixel_bbox(self, projection: SkyProjection, box: Box) -> Box:
         """Compute the tight pixel bounding box of this stencil.
 
         The boundary is sampled on the sky and transformed to pixels, so both
         mask backends share an identical bounding box.
+
+        Some projections have no pixel positions for points far away from
+        ``box``.  If the boundary has such points, the result is the bounding
+        box of the part of the stencil within ``box``, or
+        `StencilNotContainedError` is raised if there is none or if the stencil
+        may not be clipped.
         """
         xy = projection.sky_to_pixel(self._boundary_skycoord())
+        x, y = np.asarray(xy.x), np.asarray(xy.y)
+        if not (np.isfinite(x).all() and np.isfinite(y).all()):
+            if not self._clip:
+                raise StencilNotContainedError(f"{self} reaches beyond the projection of {box}.")
+            # The part within the box ends at the boundary of the stencil or
+            # at the edges of the box.
+            within = box.contains(x=x, y=y)
+            edge_x = np.concatenate(
+                [box.x.arange, box.x.arange, np.repeat([box.x.min, box.x.max], box.y.size)]
+            )
+            edge_y = np.concatenate(
+                [np.repeat([box.y.min, box.y.max], box.x.size), box.y.arange, box.y.arange]
+            )
+            sky = projection.pixel_to_sky(x=edge_x.astype(float), y=edge_y.astype(float))
+            covered = self._ast_sky_region().tran(np.array([sky.ra.rad, sky.dec.rad]))[0] != Ast.BAD
+            x = np.append(x[within], edge_x[covered])
+            y = np.append(y[within], edge_y[covered])
+            if not x.size:
+                raise StencilNotContainedError(f"{self} does not overlap {box}.")
         return Box.from_float_bounds(
-            x_min=float(np.min(xy.x)),
-            x_max=float(np.max(xy.x)),
-            y_min=float(np.min(xy.y)),
-            y_max=float(np.max(xy.y)),
+            x_min=float(np.min(x)),
+            x_max=float(np.max(x)),
+            y_min=float(np.min(y)),
+            y_max=float(np.max(y)),
         )
 
     def _resolve_box(self, tight: Box, box: Box) -> Box:
@@ -337,7 +362,7 @@ class SkyCircle(SkyStencil):
 
     #: Number of points used to sample the circle boundary when sizing the
     #: pixel bounding box.
-    BOUNDARY_SAMPLES = 64
+    BOUNDARY_SAMPLES = 1024
 
     def __init__(self, center: LonLat, radius: Angle, clip: bool = False):
         self._center = center
@@ -498,14 +523,16 @@ class SkyPolygon(SkyStencil):
         sky_frame = Ast.SkyFrame("System=ICRS")
         ra = [v.getLon().asRadians() for v in self._vertices]
         dec = [v.getLat().asRadians() for v in self._vertices]
-        centroid = lsst.sphgeom.LonLat(self.region.getCentroid())
-        probe = [centroid.getLon().asRadians(), centroid.getLat().asRadians()]
+        # The antipode of the centroid is outside the polygon even if the
+        # polygon is not convex; the centroid itself need not be inside then.
+        outside = lsst.sphgeom.LonLat(-self.region.getCentroid())
+        probe = [outside.getLon().asRadians(), outside.getLat().asRadians()]
         polygon = Ast.Polygon(sky_frame, np.array([ra, dec]))
         # AST's bounded interior depends on vertex winding: with the wrong
         # winding the polygon represents its own complement.  ``negate`` flips
         # ``pointinregion`` but not the ``mask`` polarity, so reverse the
         # vertices instead to obtain a region whose interior is the polygon.
-        if not polygon.pointinregion(probe):
+        if polygon.pointinregion(probe):
             polygon = Ast.Polygon(sky_frame, np.array([ra[::-1], dec[::-1]]))
         # ``Region.mask`` rasterizes by simplifying the region into the pixel
         # frame.  By default AST re-fits the polygon to straight-edged
