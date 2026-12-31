@@ -281,10 +281,12 @@ class UseSkyMap(ProjectionFinder):
         # Docstring inherited.
         if "tract" in ref.dataId.dimensions:
             assert "skymap" in ref.dataId.dimensions, "Guaranteed by expected dimension schema."
-            if (skymap := self._cache.get(cast(str, ref.dataId["skymap"]))) is None:
+            skymap_name = cast(str, ref.dataId["skymap"])
+            if (skymap := self._cache.get(skymap_name)) is None:
                 skymap = butler.get(
-                    self._dataset_type_name, skymap=ref.dataId["skymap"], collections=self._collections
+                    self._dataset_type_name, skymap=skymap_name, collections=self._collections
                 )
+                self._cache[skymap_name] = skymap
             tractInfo = skymap[ref.dataId["tract"]]
             if "patch" in ref.dataId.dimensions:
                 patchInfo = tractInfo[ref.dataId["patch"]]
